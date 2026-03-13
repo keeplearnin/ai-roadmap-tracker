@@ -518,30 +518,161 @@ export default function App() {
           const completedToday = habits.filter(h => todayDone.has(h.id)).length;
           const dayNames = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
+          // --- dashboard stats ---
+          // last 28 days for heatmap
+          const last28 = Array.from({ length: 28 }, (_, i) => {
+            const d = new Date(); d.setDate(d.getDate() - (27 - i));
+            return d.toISOString().slice(0, 10);
+          });
+
+          // this week (Mon–today) vs last week completion rate
+          const thisWeekDays = last7;
+          const lastWeekDays = Array.from({ length: 7 }, (_, i) => {
+            const d = new Date(); d.setDate(d.getDate() - (13 - i));
+            return d.toISOString().slice(0, 10);
+          });
+          const weekRate = (days) => {
+            if (!habits.length) return 0;
+            const total = days.reduce((s, d) => s + (habitLog[d] || []).length, 0);
+            return Math.round(total / (days.length * habits.length) * 100);
+          };
+          const thisWeekRate = weekRate(thisWeekDays);
+          const lastWeekRate = weekRate(lastWeekDays);
+          const weekDelta = thisWeekRate - lastWeekRate;
+
+          // best streak across all habits
+          const bestStreak = habits.reduce((best, h) => Math.max(best, streak(h.id)), 0);
+          const bestStreakHabit = habits.find(h => streak(h.id) === bestStreak);
+
+          // total completions this week
+          const weekTotal = last7.reduce((s, d) => s + (habitLog[d] || []).length, 0);
+
+          // category breakdown this week
+          const catTotals = {};
+          last7.forEach(d => {
+            (habitLog[d] || []).forEach(id => {
+              const h = habits.find(x => x.id === id);
+              if (h) catTotals[h.category] = (catTotals[h.category] || 0) + 1;
+            });
+          });
+          const maxCat = Math.max(1, ...Object.values(catTotals));
+
+          // heatmap intensity per day
+          const heatIntensity = (d) => {
+            if (!habits.length) return 0;
+            return (habitLog[d] || []).length / habits.length;
+          };
+
           return (
             <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-              {/* Today summary */}
-              <div style={{ ...card, display: "flex", alignItems: "center", gap: 20, flexWrap: "wrap" }}>
-                <div style={{ position: "relative", width: 72, height: 72, flexShrink: 0 }}>
-                  <svg width={72} height={72} style={{ transform: "rotate(-90deg)" }}>
-                    <circle cx={36} cy={36} r={30} fill="none" stroke="rgba(255,255,255,0.08)" strokeWidth={7} />
-                    <circle cx={36} cy={36} r={30} fill="none" stroke="#2E75B6" strokeWidth={7}
-                      strokeDasharray={2 * Math.PI * 30}
-                      strokeDashoffset={2 * Math.PI * 30 * (1 - (habits.length ? completedToday / habits.length : 0))}
-                      strokeLinecap="round" style={{ transition: "stroke-dashoffset 0.6s ease" }} />
-                  </svg>
-                  <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center" }}>
-                    <span style={{ fontSize: 15, fontWeight: 700, color: "#E8F0F8", fontFamily: "'DM Mono',monospace" }}>{Math.round(habits.length ? completedToday / habits.length * 100 : 0)}%</span>
+
+              {/* ── DASHBOARD ROW ── */}
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: 12 }}>
+                {/* Today */}
+                <div style={{ ...card, display: "flex", alignItems: "center", gap: 14 }}>
+                  <div style={{ position: "relative", width: 64, height: 64, flexShrink: 0 }}>
+                    <svg width={64} height={64} style={{ transform: "rotate(-90deg)" }}>
+                      <circle cx={32} cy={32} r={26} fill="none" stroke="rgba(255,255,255,0.08)" strokeWidth={6} />
+                      <circle cx={32} cy={32} r={26} fill="none" stroke="#2E75B6" strokeWidth={6}
+                        strokeDasharray={2 * Math.PI * 26}
+                        strokeDashoffset={2 * Math.PI * 26 * (1 - (habits.length ? completedToday / habits.length : 0))}
+                        strokeLinecap="round" style={{ transition: "stroke-dashoffset 0.6s ease" }} />
+                    </svg>
+                    <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center" }}>
+                      <span style={{ fontSize: 13, fontWeight: 700, color: "#E8F0F8", fontFamily: "'DM Mono',monospace" }}>{Math.round(habits.length ? completedToday / habits.length * 100 : 0)}%</span>
+                    </div>
+                  </div>
+                  <div>
+                    <div style={{ fontSize: 11, color: "#94A8C4", fontWeight: 600, marginBottom: 2 }}>Today</div>
+                    <div style={{ fontSize: 20, fontWeight: 700, color: "#E8F0F8", fontFamily: "'DM Mono',monospace" }}>{completedToday}/{habits.length}</div>
+                    <div style={{ fontSize: 10, color: "#5A7090" }}>{new Date().toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" })}</div>
+                    {completedToday === habits.length && habits.length > 0 && <div style={{ fontSize: 10, color: "#2E8B57", fontWeight: 700, marginTop: 2 }}>Perfect day!</div>}
                   </div>
                 </div>
-                <div>
-                  <div style={{ fontSize: 13, color: "#94A8C4", fontWeight: 600 }}>Today — {new Date().toLocaleDateString("en-US", { weekday: "long", month: "short", day: "numeric" })}</div>
-                  <div style={{ fontSize: 22, fontWeight: 700, color: "#E8F0F8", fontFamily: "'DM Mono',monospace" }}>{completedToday}/{habits.length} habits done</div>
-                  {completedToday === habits.length && habits.length > 0 && (
-                    <div style={{ fontSize: 12, color: "#2E8B57", fontWeight: 600, marginTop: 2 }}>Perfect day!</div>
+
+                {/* This week */}
+                <div style={{ ...card }}>
+                  <div style={{ fontSize: 11, color: "#94A8C4", fontWeight: 600, marginBottom: 8 }}>This Week</div>
+                  <div style={{ fontSize: 22, fontWeight: 700, color: "#E8F0F8", fontFamily: "'DM Mono',monospace" }}>{thisWeekRate}%</div>
+                  <div style={{ fontSize: 10, color: weekDelta >= 0 ? "#2E8B57" : "#C05050", marginTop: 2, fontFamily: "'DM Mono',monospace" }}>
+                    {weekDelta >= 0 ? "▲" : "▼"} {Math.abs(weekDelta)}% vs last week
+                  </div>
+                  <div style={{ marginTop: 8, height: 4, background: "rgba(255,255,255,0.08)", borderRadius: 2, overflow: "hidden" }}>
+                    <div style={{ width: `${thisWeekRate}%`, height: "100%", background: "#2E75B6", borderRadius: 2, transition: "width 0.6s ease" }} />
+                  </div>
+                </div>
+
+                {/* Best streak */}
+                <div style={{ ...card }}>
+                  <div style={{ fontSize: 11, color: "#94A8C4", fontWeight: 600, marginBottom: 8 }}>Best Streak</div>
+                  <div style={{ fontSize: 22, fontWeight: 700, color: "#E8A020", fontFamily: "'DM Mono',monospace" }}>
+                    {bestStreak > 0 ? `🔥 ${bestStreak}d` : "—"}
+                  </div>
+                  {bestStreakHabit && bestStreak > 0 && (
+                    <div style={{ fontSize: 10, color: "#5A7090", marginTop: 4, lineHeight: 1.3 }}>{bestStreakHabit.name}</div>
                   )}
                 </div>
+
+                {/* Weekly completions */}
+                <div style={{ ...card }}>
+                  <div style={{ fontSize: 11, color: "#94A8C4", fontWeight: 600, marginBottom: 8 }}>Week Total</div>
+                  <div style={{ fontSize: 22, fontWeight: 700, color: "#E8F0F8", fontFamily: "'DM Mono',monospace" }}>{weekTotal}</div>
+                  <div style={{ fontSize: 10, color: "#5A7090", marginTop: 2 }}>check-ins this week</div>
+                </div>
               </div>
+
+              {/* ── HEATMAP (28 days) ── */}
+              <div style={card}>
+                <h3 style={{ margin: "0 0 12px", fontSize: 13, fontWeight: 600, color: "#94A8C4", textTransform: "uppercase", letterSpacing: 1, fontFamily: "'DM Mono',monospace" }}>28-Day Activity</h3>
+                <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
+                  {last28.map(d => {
+                    const pct = heatIntensity(d);
+                    const isToday = d === today;
+                    const bg = pct === 0 ? "rgba(255,255,255,0.05)"
+                      : pct < 0.34 ? "rgba(46,117,182,0.3)"
+                      : pct < 0.67 ? "rgba(46,117,182,0.6)"
+                      : "#2E75B6";
+                    const dt = new Date(d + "T12:00:00");
+                    return (
+                      <div key={d} title={`${d}: ${(habitLog[d] || []).length}/${habits.length} habits`}
+                        style={{ width: 20, height: 20, borderRadius: 4, background: bg, border: isToday ? "1.5px solid #5AACF0" : "1px solid rgba(255,255,255,0.04)", cursor: "default", position: "relative" }}>
+                        {isToday && <div style={{ position: "absolute", bottom: -14, left: "50%", transform: "translateX(-50%)", fontSize: 8, color: "#5AACF0", fontFamily: "'DM Mono',monospace", whiteSpace: "nowrap" }}>{dt.getDate()}</div>}
+                      </div>
+                    );
+                  })}
+                </div>
+                <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 16 }}>
+                  <span style={{ fontSize: 10, color: "#5A7090" }}>Less</span>
+                  {["rgba(255,255,255,0.05)", "rgba(46,117,182,0.3)", "rgba(46,117,182,0.6)", "#2E75B6"].map((c, i) => (
+                    <div key={i} style={{ width: 14, height: 14, borderRadius: 3, background: c, border: "1px solid rgba(255,255,255,0.06)" }} />
+                  ))}
+                  <span style={{ fontSize: 10, color: "#5A7090" }}>More</span>
+                </div>
+              </div>
+
+              {/* ── CATEGORY BREAKDOWN ── */}
+              {Object.keys(catTotals).length > 0 && (
+                <div style={card}>
+                  <h3 style={{ margin: "0 0 14px", fontSize: 13, fontWeight: 600, color: "#94A8C4", textTransform: "uppercase", letterSpacing: 1, fontFamily: "'DM Mono',monospace" }}>This Week by Category</h3>
+                  <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                    {Object.entries(catTotals).sort((a, b) => b[1] - a[1]).map(([cat, count]) => {
+                      const catColors = { Learning: "#2E75B6", Practice: "#2E8B57", Visibility: "#9B59B6", Projects: "#D4772C", Other: "#5A7090" };
+                      const color = catColors[cat] || "#5A7090";
+                      return (
+                        <div key={cat}>
+                          <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 4 }}>
+                            <span style={{ fontSize: 12, color, fontWeight: 600 }}>{cat}</span>
+                            <span style={{ fontSize: 11, color: "#5A7090", fontFamily: "'DM Mono',monospace" }}>{count} check-ins</span>
+                          </div>
+                          <div style={{ height: 5, background: "rgba(255,255,255,0.06)", borderRadius: 3, overflow: "hidden" }}>
+                            <div style={{ width: `${(count / maxCat) * 100}%`, height: "100%", background: color, borderRadius: 3, transition: "width 0.6s ease" }} />
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
 
               {/* Habit checklist */}
               <div style={card}>
